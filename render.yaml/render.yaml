@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: chemship2-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: OPENAI_API_URL
+        value: https://api.openai.com/v1/chat/completions
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: OPENAI_API_KEY
+        sync: false
