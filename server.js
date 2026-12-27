@@ -23,7 +23,7 @@ const reactions = {
   }
 };
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
-function send(res, status, data, type='application/json; charset=utf-8') { res.writeHead(status, {'Content-Type':type, 'X-Content-Type-Options':'nosniff'}); res.end(typeof data === 'string' ? data : JSON.stringify(data)); }
+function send(res, status, data, type='application/json; charset=utf-8') { res.writeHead(status, {'Content-Type':type, 'X-Content-Type-Options':'nosniff'}); res.end(Buffer.isBuffer(data) ? data : typeof data === 'string' ? data : JSON.stringify(data)); }
 function readBody(req) { return new Promise((resolve,reject)=>{ let s=''; req.on('data',c=>{s+=c; if(s.length>30000) reject(new Error('Request too large'));}); req.on('end',()=>{try{resolve(JSON.parse(s||'{}'));}catch{reject(new Error('Invalid JSON'));}}); req.on('error',reject); }); }
 const safeChat = (q) => {
   const s=q.toLowerCase();
