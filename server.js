@@ -23,7 +23,7 @@ const reactions = {
   }
 };
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
-function send(res, status, data, type='application/json; charset=utf-8') { res.writeHead(status, {'Content-Type':type, 'X-Content-Type-Options':'nosniff'}); res.end(Buffer.isBuffer(data) ? data : typeof data === 'string' ? data : JSON.stringify(data)); }
+function send(res, status, data, type='application/json; charset=utf-8') { res.writeHead(status, {'Content-Type':type, 'X-Content-Type-Options':'nosniff', 'Access-Control-Allow-Origin':'https://gangwarsaumya145-ai.github.io', 'Access-Control-Allow-Methods':'POST, OPTIONS', 'Access-Control-Allow-Headers':'Content-Type', 'Vary':'Origin'}); res.end(Buffer.isBuffer(data) ? data : typeof data === 'string' ? data : JSON.stringify(data)); }
 function readBody(req) { return new Promise((resolve,reject)=>{ let s=''; req.on('data',c=>{s+=c; if(s.length>30000) reject(new Error('Request too large'));}); req.on('end',()=>{try{resolve(JSON.parse(s||'{}'));}catch{reject(new Error('Invalid JSON'));}}); req.on('error',reject); }); }
 const safeChat = (q) => {
   const s=q.toLowerCase();
@@ -32,6 +32,7 @@ const safeChat = (q) => {
   if(s.includes('balance')) return 'Balance equations by changing coefficients, never subscripts. Count each element on both sides, adjust coefficients, then check atoms and charge. The atoms are conserved; chemistry is not doing a disappearing act.';
   return 'Good question. Start by identifying what is conserved (atoms, charge, or energy), then connect that to the concept in the prompt. Share the exact equation or question and I can walk through it step by step. No panic; chemistry enjoys being dramatic.';
 };
+const aiLimits = new Map();
 const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url, `http://${req.headers.host||'localhost'}`);
   if(req.method==='GET' && url.pathname==='/api/health') return send(res,200,{ok:true,aiConfigured:Boolean(process.env.OPENAI_API_KEY),provider:process.env.OPENAI_API_KEY?'openai-compatible':'built-in chemistry helper'});
@@ -45,6 +46,35 @@ const server = http.createServer(async (req,res)=>{
       }
       return send(res,200,{reply:safeChat(q),mode:'built-in'});
     } catch(e){return send(res,400,{error:e.message});}
+  }
+  if(req.method==='OPTIONS' && url.pathname==='/api/ai') {
+    if(req.headers.origin && req.headers.origin!=='https://gangwarsaumya145-ai.github.io') return send(res,403,{error:'Origin not allowed.'});
+    res.writeHead(204, {'Access-Control-Allow-Origin':'https://gangwarsaumya145-ai.github.io','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'86400','Vary':'Origin'});
+    return res.end();
+  }
+  if(req.method==='POST' && url.pathname==='/api/ai') {
+    const ip=req.socket.remoteAddress||'unknown';
+    const now=Date.now();
+    if(aiLimits.size>1000) for(const [key,value] of aiLimits) if(now-value.start>=60000) aiLimits.delete(key);
+    let limit=aiLimits.get(ip);
+    if(!limit || now-limit.start>=60000) { limit={start:now,count:0}; aiLimits.set(ip,limit); }
+    if(++limit.count>12) return send(res,429,{error:'Too many requests. Please wait a minute and try again.'});
+    try {
+      const b=await readBody(req);
+      let messages=Array.isArray(b.messages)?b.messages.slice(-12).map(m=>({role:['system','user','assistant'].includes(m.role)?m.role:'user',content:String(m.content||'').slice(0,12000)})):[];
+      if(!messages.length && typeof b.prompt==='string') messages=[{role:'user',content:b.prompt.slice(0,12000)}];
+      if(!messages.length) return send(res,400,{error:'A prompt or message history is required.'});
+      if(b.json) messages.push({role:'user',content:'Return only valid JSON, without Markdown fences or extra text.'});
+      const apiKey=process.env.OPENAI_API_KEY;
+      const apiUrl=process.env.OPENAI_API_URL||'https://api.openai.com/v1/chat/completions';
+      if(!apiKey) return send(res,503,{error:'AI provider credentials are not configured.'});
+      const r=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-4o-mini',messages,max_tokens:1200,temperature:0.4})});
+      if(!r.ok) return send(res,502,{error:'The AI provider request failed.'});
+      const data=await r.json();
+      const answer=data.choices?.[0]?.message?.content;
+      if(typeof answer!=='string' || !answer.trim()) return send(res,502,{error:'The AI provider returned an empty response.'});
+      return send(res,200,{text:answer});
+    } catch(e) { return send(res,400,{error:e.message||'Invalid AI request.'}); }
   }
   const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
   const file=path.resolve(root,'.'+pathname);
