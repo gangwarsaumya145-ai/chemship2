@@ -1,0 +1,8 @@
+{
+  "name": "chemship",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ChemShip chemistry learning platform starter",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
